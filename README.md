@@ -204,6 +204,22 @@ The cache reuses completed detection/OCR analysis and successful translations.
 Changing the output directory alone does not change the cache directory. The GUI,
 CLI, and sample script use separate cache locations by default.
 
+## Re-rendering selected pages
+
+After code changes to text removal or layout, pages of an existing translation can be fixed without a full
+rerun. `rerender_pages.py` reuses each page's saved report (regions, OCR, translation), re-reads only regions
+whose lettering reaches past their OCR lines, translates only text that is not cached yet, and erases and lays
+out the text again:
+
+```powershell
+python rerender_pages.py "output/gui_runs/Volume.cbz-1234abcd" "D:/Comics/Volume.cbz" --pages translated_012.jpg.json translated_015.jpg.json
+python rerender_pages.py RUN_FOLDER SOURCE_ARCHIVE --pages-file pages.txt --no-reread
+```
+
+The run's CBZ is rebuilt with the new pages, and the replaced PNG/JSON pairs are kept in
+`_before_rerender/` inside the run folder. Text the first run never detected (captions outside balloons,
+pages with nothing translated) needs a normal rerun instead.
+
 ## Tests and samples
 
 Run the regression suite without loading the ML models or contacting Google Translate:
@@ -281,6 +297,7 @@ run from Python; native installers are not yet provided.
 | `start_gui.bat` | Windows launcher using the project's virtual environment |
 | `progress.py` | Optional structured pipeline progress events |
 | `translate_comic.py` | CLI, page processing, reports, and archive export |
+| `rerender_pages.py` | Re-erase and re-render chosen pages of an earlier run from its saved reports |
 | `comic_pipeline.py` | Model loading, detection, OCR, normalization, translation, and cache |
 | `bubble_cleaning.py` | Narration-box candidates and original-ink removal |
 | `text_extent.py` | Full extent of each region's lettering, its container and layout area |
