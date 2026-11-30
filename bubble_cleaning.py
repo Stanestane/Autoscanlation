@@ -101,3 +101,36 @@ def clean_bubble(image, bubble):
     result = image.copy()
     result.paste(Image.fromarray(cleaned), (x1, y1))
     return result, {'method': method, 'removed_pixels': removed}
+
+
+def clean_extent(image, bubble, extent):
+    """Remove every lettering stroke found by text_extent.text_extent, not only OCR-box overlaps.
+
+    `image` is the page being edited; `extent` was computed on the untouched page.
+    """
+    if extent is None or not extent['text'].any():
+        return image, {'method': 'none', 'removed_pixels': 0}
+    wx1, wy1, wx2, wy2 = extent['window']
+    original = np.array(image.crop((wx1, wy1, wx2, wy2)).convert('RGB'))
+    radius = max(1, min(3, round(extent['line_height'] * .09))) + 1
+    selected = cv2.dilate(extent['text'] * 255, np.ones((radius * 2 + 1,) * 2, np.uint8))
+    if extent.get('limit') is not None:
+        selected = cv2.bitwise_and(selected, extent['limit'] * 255)
+    removed = int(np.count_nonzero(selected))
+    ring = cv2.dilate(selected, np.ones((9, 9), np.uint8)) & ~selected
+    samples = original[(ring > 0) & (extent['container'] > 0)]
+    if len(samples) < 20:
+        samples = original[(ring > 0)]
+    color = np.median(samples, axis=0) if len(samples) else np.array([255, 255, 255])
+    variation = float(np.mean(np.std(samples, axis=0))) if len(samples) else 0.
+    if variation < 6:
+        cleaned = original.copy()
+        cleaned[selected > 0] = np.round(color).astype(np.uint8)
+        method = 'background-color'
+    else:
+        cleaned = cv2.inpaint(original, selected, 3, cv2.INPAINT_TELEA)
+        method = 'inpaint'
+    result = image.copy()
+    result.paste(Image.fromarray(cleaned), (wx1, wy1))
+    return result, {'method': method, 'removed_pixels': removed, 'extent': 'closed' if extent['closed'] else 'open',
+                    'uncovered_share': round(extent['uncovered'], 3)}

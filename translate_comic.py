@@ -6,8 +6,11 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from bubble_cleaning import bubble_mask, clean_bubble
+import numpy as np
+
+from bubble_cleaning import bubble_mask, clean_bubble, clean_extent
 from comic_pipeline import Pipeline, ROOT, write_json
+from text_extent import nested_regions, text_extent
 from text_layout import layout_text, draw_layout
 from progress import report_progress
 
@@ -25,9 +28,14 @@ def process_page(input_path, output_path, pipeline, font_size=None):
     image, analysis = pipeline.analyze(input_path)
     report = copy.deepcopy(analysis)
     edited = image.copy()
+    dropped = nested_regions(report['bubbles'])
+    kept = [b for i, b in enumerate(report['bubbles']) if i not in dropped]
     for index, bubble in enumerate(report['bubbles']):
         report_progress(pipeline, 'render', f'Translating and rendering bubble {index + 1} of {len(report["bubbles"])}',
                         completed=index, total=len(report['bubbles']))
+        if index in dropped:
+            bubble['status'] = 'nested_duplicate'
+            continue
         ocr = bubble['ocr']
         text = ocr['text']
         if not ocr['complete']:
@@ -44,18 +52,36 @@ def process_page(input_path, output_path, pipeline, font_size=None):
         try:
             translated = pipeline.translate(text)
             bubble['translation'] = translated
-            x1, y1, x2, y2 = bubble['box']
+            # Full extent of the original lettering (computed on the untouched page): erase all of
+            # it, and lay out the translation in the real balloon rather than the detector polygon.
+            extent = text_extent(image, bubble, others=kept)
+            has_extent = extent is not None and extent['text'].any()
             mask = bubble_mask(image.size, bubble)
+            box = list(bubble['box'])
+            if has_extent:
+                wx1, wy1, wx2, wy2 = extent['window']
+                if extent.get('limit') is None:
+                    # Open region (caption on the page, sign, balloon without a closed outline):
+                    # lay out only on the paper around the lettering, not the whole detected box.
+                    mask[:] = 0
+                mask[wy1:wy2, wx1:wx2] |= (extent['area'] * 255).astype(np.uint8)
+                ux1, uy1 = min(box[0], wx1), min(box[1], wy1)
+                ys, xs = np.nonzero(mask[uy1:max(box[3], wy2), ux1:max(box[2], wx2)])
+                box = [int(xs.min()) + ux1, int(ys.min()) + uy1, int(xs.max()) + 1 + ux1, int(ys.max()) + 1 + uy1]
+            x1, y1, x2, y2 = box
             preferred = font_size if font_size is not None else max(12, min(64, ocr['line_height'] * 1.25))
             padding = max(2, min(8, round(min(x2-x1, y2-y1) * .045)))
-            layout = layout_text(translated, bubble['box'], mask, image.size, FONT_PATH,
+            layout = layout_text(translated, box, mask, image.size, FONT_PATH,
                                  preferred_size=preferred, padding=padding)
             if layout is None:
                 bubble['status'] = 'layout_does_not_fit'
                 continue
             if ' '.join(layout.lines) != ' '.join(translated.split()):
                 raise ValueError('Rendered text differs from the complete translation')
-            cleaned, cleaning = clean_bubble(edited, bubble)
+            if has_extent:
+                cleaned, cleaning = clean_extent(edited, bubble, extent)
+            else:
+                cleaned, cleaning = clean_bubble(edited, bubble)
             if not cleaning['removed_pixels']:
                 bubble['status'] = 'no_text_mask'
                 continue
@@ -139,6 +165,8 @@ def main():
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'output')
     parser.add_argument('--cache-dir', type=Path, default=ROOT / 'output/.cache')
     parser.add_argument('--max-pages', type=int, help='Process the first N pages of each archive')
+    parser.add_argument('--no-free-text', action='store_true',
+                        help='Skip the page-wide pass that finds lettering outside balloons (faster)')
     args = parser.parse_args()
     if not args.path.exists():
         parser.error(f'Path does not exist: {args.path}')
@@ -146,7 +174,7 @@ def main():
         parser.error('--font-size must be positive')
     if args.max_pages is not None and args.max_pages < 1:
         parser.error('--max-pages must be positive')
-    pipeline = Pipeline(args.cache_dir, args.source_lang, args.target_lang)
+    pipeline = Pipeline(args.cache_dir, args.source_lang, args.target_lang, free_text=not args.no_free_text)
     paths = (sorted(args.path.rglob('*') if args.recursive else args.path.iterdir(), key=natural_key)
              if args.path.is_dir() else [args.path])
     processed = 0

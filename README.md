@@ -12,13 +12,25 @@ and repacked CBZ archives.
 2. Read each detected region with Florence-2. OCR allows 1024 tokens and retries
    with 2048 if generation is incomplete. Text normalization orders slanted lines
    and rejoins words split by printed line-ending hyphens.
-3. Translate the complete dialogue, retrying failed requests and caching successful
+3. Find the full extent of each region's lettering: the balloon or caption box that
+   holds it, and every lettering-sized stroke inside it, including words and lines
+   that fall outside the detector polygon or the OCR line boxes. Regions with
+   lettering the OCR missed are read again with that lettering included. A fragment
+   detected inside a larger balloon is dropped so its words are not translated twice.
+4. Look for text outside balloons (captions without a frame, chapter titles, signs,
+   footnotes) with a page-wide OCR pass on overlapping tiles. Lines inside detected
+   regions are ignored; the rest are grouped into blocks, and blocks on clean paper
+   are read again and added as regions. Sound effects and title logos, lettered much
+   larger than the page's dialogue, are left alone. `--no-free-text` skips this pass.
+5. Translate the complete dialogue, retrying failed requests and caching successful
    translations.
-4. Fit whole words to the available width of each line inside the bubble mask.
-   Font size shrinks when necessary, and the rendered word sequence is checked
-   against the translation.
-5. Remove original ink using OCR regions and the bubble mask. Flat backgrounds
-   use a sampled background color; other backgrounds use OpenCV inpainting.
+6. Fit whole words to the available width of each line inside the balloon (or, for
+   open regions, the paper around the lettering). Font size shrinks when necessary,
+   and the rendered word sequence is checked against the translation.
+7. Remove all of the original lettering found in step 3, including bold words and
+   letters that touch the balloon outline; art, balloon outlines and tails are kept.
+   Flat backgrounds use a sampled background color; other backgrounds use OpenCV
+   inpainting.
 
 Incomplete OCR, translation errors, and text that cannot fit safely are recorded
 in reports, with the original lettering preserved for those regions.
@@ -152,6 +164,7 @@ python translate_comic.py --help
 | `--max-pages` | All | Positive limit on pages processed per archive |
 | `--output-dir` | `output/` | Destination for pages, reports, and CBZ files |
 | `--cache-dir` | `output/.cache/` | Detection/OCR and translation cache |
+| `--no-free-text` | Off | Skip the page-wide pass for text outside balloons (faster) |
 
 Default paths above are relative to the project directory. Explicit relative paths
 are resolved from the working directory. Detection settings live in
@@ -196,17 +209,19 @@ CLI, and sample script use separate cache locations by default.
 Run the regression suite without loading the ML models or contacting Google Translate:
 
 ```sh
-python -m unittest test_text_layout test_pipeline -v
+python -m unittest test_text_layout test_pipeline test_text_extent -v
 ```
 
 Tests cover whole-word layout, mask boundaries, slanted OCR ordering, dehyphenation,
-colored-background cleanup, translation failures, and archive paths/metadata.
+colored-background cleanup, translation failures, archive paths/metadata, lettering
+extent (missed lines, outlines and solid art left alone, nested fragments), and the
+grouping of text found outside balloons.
 
 Include the offscreen GUI integration tests to check queue processing, page counts,
 failure recovery, live progress signals, and safe thread shutdown:
 
 ```sh
-python -m unittest test_text_layout test_pipeline test_gui -v
+python -m unittest test_text_layout test_pipeline test_text_extent test_gui -v
 ```
 
 Generate a synthetic lettering preview without model inference:
@@ -268,9 +283,11 @@ run from Python; native installers are not yet provided.
 | `translate_comic.py` | CLI, page processing, reports, and archive export |
 | `comic_pipeline.py` | Model loading, detection, OCR, normalization, translation, and cache |
 | `bubble_cleaning.py` | Narration-box candidates and original-ink removal |
+| `text_extent.py` | Full extent of each region's lettering, its container and layout area |
+| `free_text.py` | Grouping and filtering of text found outside balloons |
 | `text_layout.py` | Whole-word fitting and drawing inside bubble masks |
 | `preview_text_layout.py` | Synthetic rendering preview |
 | `quality_samples.py` | Multi-volume sample preparation and translation |
-| `test_text_layout.py`, `test_pipeline.py` | Regression tests |
+| `test_text_layout.py`, `test_pipeline.py`, `test_text_extent.py` | Regression tests |
 | `test_gui.py` | Offscreen queue and progress integration tests |
 | `upscaler.py` | Optional standalone Real-ESRGAN upscaling |
