@@ -88,7 +88,9 @@ def process_archive(archive_path, output_dir, pipeline, font_size=None, max_page
         report_progress(pipeline, 'extract', f'Extracting {archive_path.name}…')
         patoolib.extract_archive(str(archive_path.resolve()), outdir=str(extraction), verbosity=-1)
         pages = sorted((p for p in extraction.rglob('*') if p.is_file()
-                        and p.suffix.lower() in IMAGE_EXTENSIONS), key=natural_key)
+                        and p.suffix.lower() in IMAGE_EXTENSIONS
+                        and '__MACOSX' not in p.relative_to(extraction).parts
+                        and not p.name.startswith('._')), key=natural_key)
         if not pages:
             raise ValueError(f'No supported images in {archive_path.name}')
         selected = pages[:max_pages] if max_pages else pages

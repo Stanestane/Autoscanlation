@@ -139,7 +139,21 @@ class Pipeline:
                     line_height=line_height, complete=complete, tokens=len(ids), raw=decoded))
 
     def analyze(self, path):
-        image = Image.open(path).convert('RGB')
+        try:
+            with Image.open(path) as source_image:
+                image = source_image.convert('RGB')
+        except OSError as exc:
+            if 'truncated' not in str(exc).lower():
+                raise
+            from PIL import ImageFile
+            previous = ImageFile.LOAD_TRUNCATED_IMAGES
+            try:
+                ImageFile.LOAD_TRUNCATED_IMAGES = True
+                with Image.open(path) as source_image:
+                    image = source_image.convert('RGB')
+            finally:
+                ImageFile.LOAD_TRUNCATED_IMAGES = previous
+            print(f'  Recovered truncated image: {Path(path).name}', flush=True)
         signature = hashlib.sha256(Path(path).read_bytes()).hexdigest()
         secondary_path = ROOT / 'models/manga109-segmentation-bubble.pt'
         settings = {'version': 4, 'detector': DETECTOR.name, 'imgsz': self.detection_size,
