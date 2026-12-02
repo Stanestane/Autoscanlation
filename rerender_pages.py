@@ -98,7 +98,8 @@ def rerender(run_dir, source_archive, pages, pipeline):
                 shutil.copy2(report_path, kept)
                 shutil.copy2(png, kept.with_suffix('.png'))
             print(f'[{index}/{len(pages)}] {name}', flush=True)
-            pipeline.report = report
+            if isinstance(pipeline, ReusePipeline):
+                pipeline.report = report
             process_page(sources[report['source']], png, pipeline)
     rebuild_cbz(run_dir)
 
@@ -110,6 +111,9 @@ def main():
     parser.add_argument('--pages', nargs='*', default=[], help='Report names, e.g. translated_012.jpg.json')
     parser.add_argument('--pages-file', type=Path, help='Text file with one report name per line')
     parser.add_argument('--no-reread', action='store_true', help='Only erase and render; never run OCR')
+    parser.add_argument('--full', action='store_true',
+                        help='Run the whole pipeline (detection, OCR, free text) on the chosen pages instead of '
+                             'reusing their reports')
     parser.add_argument('--source-lang', default='auto')
     parser.add_argument('--target-lang', default='en')
     parser.add_argument('--cache-dir', type=Path, default=ROOT / 'output/.cache/gui')
@@ -119,8 +123,11 @@ def main():
         pages += [line.strip() for line in args.pages_file.read_text(encoding='utf-8').splitlines() if line.strip()]
     if not pages:
         parser.error('Give pages with --pages or --pages-file')
-    pipeline = ReusePipeline(args.cache_dir, args.source_lang, args.target_lang)
-    pipeline.reread = not args.no_reread
+    if args.full:
+        pipeline = Pipeline(args.cache_dir, args.source_lang, args.target_lang)
+    else:
+        pipeline = ReusePipeline(args.cache_dir, args.source_lang, args.target_lang)
+        pipeline.reread = not args.no_reread
     rerender(args.run_dir, args.source, pages, pipeline)
 
 

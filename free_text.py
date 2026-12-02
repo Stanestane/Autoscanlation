@@ -90,12 +90,17 @@ def _separated(gray, a, b):
     if gray is None:
         return False
     top, bottom = (a, b) if a[3] <= b[1] else (b, a)
-    y1, y2 = int(top[3]), int(bottom[1])
-    x1, x2 = int(max(a[0], b[0])), int(min(a[2], b[2]))
+    h, w = gray.shape[:2]
+    # Line boxes from OCR can reach past the page edge; clamp so the strips are never empty.
+    y1, y2 = max(0, int(top[3])), min(h, int(bottom[1]))
+    x1, x2 = max(0, int(max(a[0], b[0]))), min(w, int(min(a[2], b[2])))
     if y2 - y1 < 2 or x2 - x1 < 8:
         return False
     strip = gray[y1:y2, x1:x2]
-    background = float(np.percentile(gray[int(top[1]):int(bottom[3]), x1:x2], 85))
+    around = gray[max(0, int(top[1])):min(h, int(bottom[3])), x1:x2]
+    if strip.size == 0 or around.size == 0:
+        return False
+    background = float(np.percentile(around, 85))
     dark_rows = (strip < background - 60).mean(axis=1)
     return bool((dark_rows > .6).any())
 
