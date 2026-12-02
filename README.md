@@ -214,11 +214,12 @@ out the text again:
 ```powershell
 python rerender_pages.py "output/gui_runs/Volume.cbz-1234abcd" "D:/Comics/Volume.cbz" --pages translated_012.jpg.json translated_015.jpg.json
 python rerender_pages.py RUN_FOLDER SOURCE_ARCHIVE --pages-file pages.txt --no-reread
+python rerender_pages.py RUN_FOLDER SOURCE_ARCHIVE --pages-file pages.txt --full
 ```
 
 The run's CBZ is rebuilt with the new pages, and the replaced PNG/JSON pairs are kept in
 `_before_rerender/` inside the run folder. Text the first run never detected (captions outside balloons,
-pages with nothing translated) needs a normal rerun instead.
+pages with nothing translated) needs a normal rerun instead, or `--full`, which runs the whole pipeline (detection, OCR, free text) on just the chosen pages.
 
 ## Tests and samples
 
