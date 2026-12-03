@@ -22,7 +22,7 @@ from pathlib import Path
 from PIL import Image
 
 from comic_pipeline import Pipeline, ROOT, read_json
-from translate_comic import IMAGE_EXTENSIONS, process_page
+from translate_comic import IMAGE_EXTENSIONS, make_pipeline, render_page
 
 RENDER_FIELDS = ('status', 'translation', 'rendered_lines', 'font_size', 'cleaning', 'error')
 
@@ -100,7 +100,7 @@ def rerender(run_dir, source_archive, pages, pipeline):
             print(f'[{index}/{len(pages)}] {name}', flush=True)
             if isinstance(pipeline, ReusePipeline):
                 pipeline.report = report
-            process_page(sources[report['source']], png, pipeline)
+            render_page(sources[report['source']], png, pipeline)
     rebuild_cbz(run_dir)
 
 
@@ -114,6 +114,10 @@ def main():
     parser.add_argument('--full', action='store_true',
                         help='Run the whole pipeline (detection, OCR, free text) on the chosen pages instead of '
                              'reusing their reports')
+    parser.add_argument('--prose', action='store_true',
+                        help='With --full: also translate book-type prose paragraphs (see translate_comic.py --prose)')
+    parser.add_argument('--prose-font', choices=('serif', 'sans'), default='serif',
+                        help="With --prose: the family of the book's prose type")
     parser.add_argument('--source-lang', default='auto')
     parser.add_argument('--target-lang', default='en')
     parser.add_argument('--cache-dir', type=Path, default=ROOT / 'output/.cache/gui')
@@ -123,8 +127,11 @@ def main():
         pages += [line.strip() for line in args.pages_file.read_text(encoding='utf-8').splitlines() if line.strip()]
     if not pages:
         parser.error('Give pages with --pages or --pages-file')
+    if args.prose and not args.full:
+        parser.error('--prose needs --full: prose paragraphs are found by a fresh analysis of the page')
     if args.full:
-        pipeline = Pipeline(args.cache_dir, args.source_lang, args.target_lang)
+        pipeline = make_pipeline(args.cache_dir, args.source_lang, args.target_lang, prose=args.prose,
+                                 prose_font=args.prose_font)
     else:
         pipeline = ReusePipeline(args.cache_dir, args.source_lang, args.target_lang)
         pipeline.reread = not args.no_reread

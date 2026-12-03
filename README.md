@@ -221,6 +221,38 @@ The run's CBZ is rebuilt with the new pages, and the replaced PNG/JSON pairs are
 `_before_rerender/` inside the run folder. Text the first run never detected (captions outside balloons,
 pages with nothing translated) needs a normal rerun instead, or `--full`, which runs the whole pipeline (detection, OCR, free text) on just the chosen pages.
 
+## Prose mode (optional)
+
+Some albums carry pages of typeset book text: diary entries, encyclopedia spreads, travel-guide columns. The
+balloon pipeline reads those as many small regions and refills them in comic lettering. `--prose` adds a pass
+for them; it is off by default, and pages without prose come out exactly as before.
+
+```powershell
+python translate_comic.py "D:/Comics/Volume.cbz" --prose                     # serif book type (default)
+python translate_comic.py "D:/Comics/Guide.cbz" --prose --prose-font sans    # sans-serif book type
+python rerender_pages.py RUN_FOLDER SOURCE_ARCHIVE --pages-file pages.txt --full --prose
+```
+
+How a page goes through it (`prose_flow.py`, `prose_text.py`):
+
+1. Prose first, on the original page. Lines of type are found by their x-height and grouped into paragraphs.
+   A paragraph counts as prose when its lines are long and of steady height, each line sits on flat paper or tint
+   with clear contrast (painted skies and hatching are skipped), and it is not inside a small closed outline
+   (speech balloons and caption boxes stay with the balloon pass). Lines are then completed: words split off by
+   wide justified spaces are joined, missed short lines in the column are added, growth stops where the paper
+   ends (a photo or drawing beside the column), and a column split around a picture is joined back into one
+   paragraph. A first line with clearly larger letters becomes a heading of its own.
+2. Each paragraph is read line by line (enlarged crops) and kept only if it reads as running text.
+3. Those paragraphs are erased from a copy of the page, and the normal analysis and balloon rendering run on
+   that copy, so the balloon pass never sees prose.
+4. Each paragraph is translated whole and typeset justified where it was, following the original line widths,
+   in the book's family (`--prose-font`, serif by default; bold is chosen from the stroke weight). A paragraph
+   that cannot be translated or set gets its original pixels back.
+
+The page report gets a `prose` list (box, text, translation, font, font size, status) and `prose_owned_regions`.
+Known weak spots: lines printed over artwork are skipped, so text that runs onto a drawing can stay untranslated,
+and small captions sitting inside a column's gap can be read into the paragraph.
+
 ## Tests and samples
 
 Run the regression suite without loading the ML models or contacting Google Translate:

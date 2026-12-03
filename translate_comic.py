@@ -106,6 +106,25 @@ def process_page(input_path, output_path, pipeline, font_size=None):
     return report
 
 
+def render_page(input_path, output_path, pipeline, font_size=None):
+    """process_page, or the balloon + prose flow when the pipeline was made with --prose (prose_flow.ProsePipeline)."""
+    if getattr(pipeline, 'prose_mode', False):
+        import prose_flow
+        return prose_flow.process_page(input_path, output_path, pipeline, font_size)
+    return process_page(input_path, output_path, pipeline, font_size)
+
+
+def make_pipeline(cache_dir, source_lang, target_lang, prose=False, prose_font='serif', **options):
+    """The normal Pipeline, or with prose=True the one that also hands book-type paragraphs to the prose pass.
+    prose_font is the family of the book's own prose type: 'serif' or 'sans' (bold is detected per paragraph)."""
+    if prose:
+        from prose_flow import ProsePipeline
+        pipeline = ProsePipeline(cache_dir, source_lang, target_lang, **options)
+        pipeline.prose_font = prose_font
+        return pipeline
+    return Pipeline(cache_dir, source_lang, target_lang, **options)
+
+
 def process_archive(archive_path, output_dir, pipeline, font_size=None, max_pages=None):
     import patoolib
     archive_path, output_dir = Path(archive_path), Path(output_dir)
@@ -129,7 +148,7 @@ def process_archive(archive_path, output_dir, pipeline, font_size=None, max_page
             rendered_name = relative.with_name(f'translated_{relative.name}.png')
             destination = stage / rendered_name
             print(f'[{index}/{len(selected)}] {archive_path.name}: {relative}', flush=True)
-            report = process_page(page, destination, pipeline, font_size)
+            report = render_page(page, destination, pipeline, font_size)
             reports.append(report)
             packed.append((destination, rendered_name.as_posix()))
         suffix = '_sample' if max_pages and len(selected) < len(pages) else ''
@@ -167,6 +186,11 @@ def main():
     parser.add_argument('--max-pages', type=int, help='Process the first N pages of each archive')
     parser.add_argument('--no-free-text', action='store_true',
                         help='Skip the page-wide pass that finds lettering outside balloons (faster)')
+    parser.add_argument('--prose', action='store_true',
+                        help='Also translate book-type prose paragraphs (typeset text blocks) and set them in a serif. '
+                             'Off by default; pages without prose come out the same either way')
+    parser.add_argument('--prose-font', choices=('serif', 'sans'), default='serif',
+                        help="With --prose: the family of the book's prose type (bold is detected automatically)")
     args = parser.parse_args()
     if not args.path.exists():
         parser.error(f'Path does not exist: {args.path}')
@@ -174,7 +198,8 @@ def main():
         parser.error('--font-size must be positive')
     if args.max_pages is not None and args.max_pages < 1:
         parser.error('--max-pages must be positive')
-    pipeline = Pipeline(args.cache_dir, args.source_lang, args.target_lang, free_text=not args.no_free_text)
+    pipeline = make_pipeline(args.cache_dir, args.source_lang, args.target_lang, prose=args.prose,
+                             prose_font=args.prose_font, free_text=not args.no_free_text)
     paths = (sorted(args.path.rglob('*') if args.recursive else args.path.iterdir(), key=natural_key)
              if args.path.is_dir() else [args.path])
     processed = 0
@@ -187,7 +212,7 @@ def main():
         elif path.suffix.lower() in IMAGE_EXTENSIONS:
             relative = path.relative_to(args.path) if args.path.is_dir() else Path(path.name)
             destination = args.output_dir / relative.parent / f'translated_{relative.name}.png'
-            process_page(path, destination, pipeline, args.font_size)
+            render_page(path, destination, pipeline, args.font_size)
             processed += 1
     if not processed:
         parser.error('No supported images or comic archives found')
